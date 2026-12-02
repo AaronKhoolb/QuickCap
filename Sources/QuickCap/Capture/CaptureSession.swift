@@ -150,6 +150,9 @@ final class CaptureSession {
     private var guardObservers: [(NotificationCenter, Any)] = []
     private var guardTimer: Timer?
     private var shownAt = Date.distantFuture
+    /// 截图界面里最近一次按下鼠标的时间（只记送到 QuickCap 的点击）
+    private var lastPressAt = Date.distantPast
+    private var pressMonitor: Any?
     private var menuOpen = false
     /// 调试用：为什么关掉的
     private(set) var abortReason: String?
@@ -1977,9 +1980,19 @@ final class CaptureSession {
                 // 刚打开时系统还在切换焦点；倒计时（可以点下面的 app）、Options 菜单、正在出图、
                 // 滚动截图（截图界面点穿，用户会点下面那个 app、系统也会发滚轮）时都是正常的
                 guard !self.countingDown, !self.menuOpen, !self.performing, self.stitcher == nil, Date().timeIntervalSince(self.shownAt) > 0.4 else { return }
+                // 用户正在截图界面里按着、或刚按过鼠标：截图界面盖满屏幕，点击到不了别的 app，
+                // 这时的切换是别的 app 自己引起的（比如 BSK 的设置面板"点外面就关"，关掉后系统把焦点交给下一个 app），不是用户切走
+                // 截图照常继续，但键盘焦点已经被系统交给了那个 app（Enter、Esc 会送到它那里），要拿回来
+                guard NSEvent.pressedMouseButtons == 0, Date().timeIntervalSince(self.lastPressAt) > 0.6 else {
+                    self.retakeKeyFocus(); return
+                }
                 self.abort("switched to \(app?.localizedName ?? "another app")")
             }
         }))
+        pressMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] e in
+            MainActor.assumeIsolated { self?.lastPressAt = Date() }
+            return e
+        }
         guardTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -1991,11 +2004,20 @@ final class CaptureSession {
         }
     }
 
+    /// 别的 app 抢走了键盘焦点、但截图界面还开着：把键盘焦点拿回截图界面，不动当前的第一响应者（正在输入的文字框照样能打字）
+    private func retakeKeyFocus() {
+        guard tookKeyFocus, !ending, let key = keyOverlay else { return }
+        if !BackgroundCursor.enabled { NSApp.activate() }
+        key.makeKeyAndOrderFront(nil)
+    }
+
     private func removeGuards() {
         for (c, o) in guardObservers { c.removeObserver(o) }
         guardObservers = []
         guardTimer?.invalidate()
         guardTimer = nil
+        if let m = pressMonitor { NSEvent.removeMonitor(m) }
+        pressMonitor = nil
     }
 
     /// 意外情况：不截，马上关掉（不做淡出，免得挡着用户）
