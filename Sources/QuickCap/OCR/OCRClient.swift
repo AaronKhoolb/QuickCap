@@ -21,6 +21,7 @@ final class OCRClient {
     var debugLastPid: Int32?
     /// 不走服务时，本进程里的模型坏了：以后都用 CPU 认
     private var localBroken = false
+    private static let localQueue = DispatchQueue(label: "ocr.local", qos: .userInitiated, attributes: .concurrent)
     /// 半路断了最多重发几次（服务换进程时手上的请求会断一次）
     private static let attempts = 3
     /// 一直没回音就算失败（模型重新加载最久见过 39 秒）
@@ -52,7 +53,7 @@ final class OCRClient {
     func warmUp(options: OCROptions, completion: @escaping @MainActor (OCRReply) -> Void) {
         guard hasService else {
             let localBroken = localBroken
-            DispatchQueue.global(qos: .utility).async {
+            Self.localQueue.async {
                 let ok = localBroken || OCREngine.selfCheck(options: options)
                 DispatchQueue.main.async { MainActor.assumeIsolated {
                     if !ok { self.markLocalBroken() }
@@ -85,7 +86,7 @@ final class OCRClient {
                 }
                 self.log.info("text recognition request interrupted (\(why, privacy: .public)), retrying")
                 // 服务正在退出换进程：等一下再发，免得连上的还是那个要退出的
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3 * Double(attempt)) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 * Double(attempt)) {
                     self.send(attempt: attempt + 1, completion: completion, call)
                 }
             } }
@@ -101,6 +102,8 @@ final class OCRClient {
                     .notice("text recognition model was unusable; service \(reply.pid) is restarting")
             }
             DispatchQueue.main.async { MainActor.assumeIsolated { OCRClient.shared.debugLastPid = reply.pid } }
+            // 没认出来、服务正在换进程：交给新进程再认一次（新进程会重新编译模型）
+            if reply.error != nil, reply.serviceRestarting { return retry("model unusable, service restarting") }
             finish(reply)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.timeout) {
@@ -137,7 +140,7 @@ final class OCRClient {
         case .file(let url): handler = VNImageRequestHandler(url: url)
         }
         let preferCPU = localBroken
-        DispatchQueue.global(qos: .userInitiated).async {
+        Self.localQueue.async {
             let outcome = OCREngine.recognize(handler, options: options, preferCPU: preferCPU)
             DispatchQueue.main.async { MainActor.assumeIsolated {
                 if outcome.modelBroken { self.markLocalBroken() }

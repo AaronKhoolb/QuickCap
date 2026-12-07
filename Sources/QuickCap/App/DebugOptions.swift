@@ -14,6 +14,7 @@ import AppKit
 ///   --dark              这次运行用深色外观
 ///   --ocr=路径          识别图片里的文字，打印到标准输出后退出
 ///   --ocr-pixels        和 --ocr 一起用：先解码成图，像框选识别那样把像素传给识别服务
+///   --ocr-crop          和 --ocr-pixels 一起用：只认右下四分之一（像框选那样是裁剪出来的图）
 ///   --ocr-repeat=次数    和 --ocr 一起用：同一个进程里连着认几次
 ///   --ocr-broken        当成神经网络引擎上的识别模型坏了（系统清缓存后那样），看能不能自动恢复
 ///   --trace-swing       每 0.05 秒打印上下偏移、透明度和各卡片摆角（度），调手感用
@@ -150,7 +151,10 @@ enum DebugOptions {
                 }
                 // --ocr-pixels：先解码成图再认（和框选识别走同一条路，像素传给服务）
                 if args.contains("--ocr-pixels"), let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-                   let img = CGImageSourceCreateImageAtIndex(src, 0, nil) {
+                   var img = CGImageSourceCreateImageAtIndex(src, 0, nil) {
+                    // --ocr-crop：只认右下四分之一（裁剪出来的图和原图共用内存，框选识别就是这样）
+                    if args.contains("--ocr-crop"), let c = img.cropping(to: CGRect(x: img.width / 2, y: img.height / 2,
+                                                                                  width: img.width / 2, height: img.height / 2)) { img = c }
                     TextRecognizer.recognize(image: img, completion: done)
                 } else {
                     TextRecognizer.recognize(url: url, completion: done)

@@ -75,9 +75,34 @@ public struct OCRImageFormat: Codable, Sendable {
     public var colorSpaceName: String?
     public var colorSpaceICC: Data?
 
-    /// 拆成格式和像素
+    /// 拆成格式和像素。
+    /// 裁剪出来的图（框选识别就是）和原图共用一块内存，dataProvider 给的是原图从裁剪起点到末尾的数据，
+    /// 行宽还是原图的，按裁剪后的高度算会不够长。这种图先画进一块自己的内存再拆
     public static func split(_ image: CGImage) -> (OCRImageFormat, Data)? {
-        guard let data = image.dataProvider?.data as Data? else { return nil }
+        if let data = image.dataProvider?.data as Data?, data.count == image.bytesPerRow * image.height {
+            return describe(image, data)
+        }
+        guard let copy = redraw(image), let data = copy.dataProvider?.data as Data? else { return nil }
+        return describe(copy, data)
+    }
+
+    /// 按原来的位深和颜色空间重画一遍（HDR 截图还是 16 位浮点，不会截断）；画不了就退回 8 位 sRGB
+    private static func redraw(_ image: CGImage) -> CGImage? {
+        let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        if let cs = image.colorSpace,
+           let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: image.bitsPerComponent,
+                               bytesPerRow: 0, space: cs, bitmapInfo: image.bitmapInfo.rawValue) {
+            ctx.draw(image, in: rect)
+            if let out = ctx.makeImage() { return out }
+        }
+        guard let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.draw(image, in: rect)
+        return ctx.makeImage()
+    }
+
+    private static func describe(_ image: CGImage, _ data: Data) -> (OCRImageFormat, Data) {
         let cs = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
         let name = cs.name as String?
         return (OCRImageFormat(width: image.width, height: image.height, bitsPerComponent: image.bitsPerComponent,

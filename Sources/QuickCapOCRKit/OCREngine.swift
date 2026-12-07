@@ -34,9 +34,11 @@ public enum OCREngine {
             }
             return finish(lines, cpu: false, broken: false)
         } catch {
-            // 默认设备报错：换 CPU 再认这一张。CPU 也报错的话就是这张图本身有问题，模型没坏
+            // 默认设备报错：换 CPU 再认这一张。
+            // CPU 也报错：CPU 用的也是同一份编译好的模型，磁盘快满时系统每隔几秒清一次缓存，两边一起坏（实测）。
+            // 还是算模型坏了：服务换个进程，新进程会重新编译模型（要二三十秒），请求方会再发一次
             do { return finish(try perform(handler, options: options, cpu: true), cpu: true, broken: true) }
-            catch let cpuError { return finish([], error: describe(cpuError), cpu: true, broken: false) }
+            catch let cpuError { return finish([], error: describe(cpuError), cpu: true, broken: true) }
         }
     }
 
