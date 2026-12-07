@@ -66,12 +66,9 @@ final class ShelfTextIndex {
 
     private var running = Set<String>()
     /// 最多两张同时认（每张都整图解码，一次全丢出去会占满所有核）
-    nonisolated private static let workQueue: OperationQueue = {
-        let q = OperationQueue()
-        q.maxConcurrentOperationCount = 2
-        q.qualityOfService = .userInitiated
-        return q
-    }()
+    private static let maxConcurrent = 2
+    private var inFlight = 0
+    private var waiting: [(key: String, url: URL, modified: Double)] = []
     /// 认过、因为内存放不下被挤掉的（路径 → 修改时间）：搜索时不再重认，不然命中多于上限时认一张挤一张、永远认不完
     private var evicted: [String: Double] = [:]
     /// 还有几张在认（搜索条上显示"还在找"）
@@ -81,15 +78,25 @@ final class ShelfTextIndex {
         let key = url.standardizedFileURL.path
         guard entries[key]?.modified != modified, !running.contains(key) else { return }
         running.insert(key)
-        Self.workQueue.addOperation {
-            let lines = Self.recognizeLines(url)
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    self.running.remove(key)
+        waiting.append((key, url, modified))
+        startWaiting()
+    }
+
+    private func startWaiting() {
+        while inFlight < Self.maxConcurrent, !waiting.isEmpty {
+            let job = waiting.removeFirst()
+            inFlight += 1
+            TextRecognizer.recognizeLines(url: job.url) { result in
+                self.inFlight -= 1
+                self.running.remove(job.key)
+                // 认失败了（不是没字）：不记下来，下次搜索再认
+                if let result {
+                    let lines = result.map { Line(text: $0.text, box: $0.box) }
                     let folded = lines.map { Self.fold($0.text) }
-                    self.store(key, Entry(modified: modified, lines: lines, folded: folded, all: folded.joined(separator: " ")))
+                    self.store(job.key, Entry(modified: job.modified, lines: lines, folded: folded, all: folded.joined(separator: " ")))
                     self.notifyIndexed()
                 }
+                self.startWaiting()
             }
         }
     }
@@ -109,19 +116,6 @@ final class ShelfTextIndex {
         if let m = entries[k]?.modified { evicted[k] = m }
         entries.removeValue(forKey: k)
         order.removeAll { $0 == k }
-    }
-
-    nonisolated private static func recognizeLines(_ url: URL) -> [Line] {
-        let req = VNRecognizeTextRequest()
-        req.recognitionLevel = .accurate
-        req.usesLanguageCorrection = true
-        req.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
-        req.automaticallyDetectsLanguage = true
-        try? VNImageRequestHandler(url: url).perform([req])
-        return (req.results ?? []).compactMap { o in
-            guard let s = o.topCandidates(1).first?.string, !s.isEmpty else { return nil }
-            return Line(text: s, box: o.boundingBox)
-        }
     }
 
     /// 好几张一起认好时合起来通知，最多 0.3 秒一次（不然搜索结果每张都整个重算一遍）

@@ -17,12 +17,29 @@ if [ -e "$PRODUCTS/QuickCap.dSYM" ] && [ ! -d "$PRODUCTS/QuickCap.dSYM" ]; then 
 swift build -c "$CONFIG"
 BIN="$(swift build -c "$CONFIG" --show-bin-path)/QuickCap"
 
-APP="build/QuickCap.app"
-rm -rf "$APP"
+# 在 Drive 外面组装、签名：项目在 Google Drive 里，Drive 会随时给 .xpc 这类包文件夹补上 FinderInfo，
+# codesign 会报 "resource fork, Finder information, or similar detritus not allowed"。签好再复制回 build/
+OUT="build/QuickCap.app"
+WORK=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/quickcap-bundle.XXXXXX")
+trap 'rm -rf "$WORK"' EXIT
+APP="$WORK/QuickCap.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/QuickCap"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+
+# 文字识别服务（识别模型被系统清掉后，服务自己退出换进程，不用重开 QuickCap）
+XPC="$APP/Contents/XPCServices/QuickCapOCR.xpc"
+mkdir -p "$XPC/Contents/MacOS"
+cp "$(dirname "$BIN")/QuickCapOCR" "$XPC/Contents/MacOS/QuickCapOCR"
+cp Resources/OCRService/Info.plist "$XPC/Contents/Info.plist"
+# 版本号跟着主程序
+for key in CFBundleShortVersionString CFBundleVersion; do
+    v=$(/usr/libexec/PlistBuddy -c "Print $key" Resources/Info.plist)
+    /usr/libexec/PlistBuddy -c "Set $key $v" "$XPC/Contents/Info.plist"
+done
+
+xattr -cr "$APP"
 
 IDENTITY="${QUICKCAP_SIGN_IDENTITY:-}"
 if [ -z "$IDENTITY" ]; then
@@ -30,10 +47,16 @@ if [ -z "$IDENTITY" ]; then
         | awk -F'"' '/Apple Development/ { print $2; exit }')"
 fi
 if [ -n "$IDENTITY" ]; then
+    # 先签里面的服务，再签外面的 app
+    codesign --force --sign "$IDENTITY" "$XPC" >/dev/null
     codesign --force --sign "$IDENTITY" "$APP" >/dev/null
     echo "signed with: $IDENTITY" >&2
 else
+    codesign --force --sign - "$XPC" >/dev/null
     codesign --force --sign - "$APP" >/dev/null
     echo "warning: 没找到开发者证书，使用临时签名，每次编译后都要重新授权屏幕录制" >&2
 fi
-echo "$APP"
+mkdir -p build
+rm -rf "$OUT"
+/usr/bin/ditto "$APP" "$OUT"
+echo "$OUT"

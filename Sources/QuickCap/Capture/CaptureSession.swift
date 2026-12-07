@@ -1575,14 +1575,15 @@ final class CaptureSession {
         }
         let image = img
         let size = rect.size
-        let text = Task { @MainActor () -> String in
+        // nil 是认失败了（和"没有字"分开，不然失败时只会说找不到字）
+        let text = Task { @MainActor () -> String? in
             await withCheckedContinuation { cont in
-                TextRecognizer.recognize(image: image) { cont.resume(returning: (try? $0.get()) ?? "") }
+                TextRecognizer.recognize(image: image) { cont.resume(returning: try? $0.get()) }
             }
         }
         Task { @MainActor [weak self, weak v] in
             let codes = await ScannedCode.detect(in: image, size: size)
-            let recognized = codes.isEmpty ? await text.value : ""
+            let recognized: String? = codes.isEmpty ? await text.value : ""
             let hold = 0.3
             let wait = hold - Date().timeIntervalSince(started)
             if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
@@ -1596,6 +1597,12 @@ final class CaptureSession {
                 self.lastRecognized = codes.map(\.payload).joined(separator: "\n")
                 self.performing = false
                 self.showCode(0)
+                return
+            }
+            guard let recognized else {
+                CaptureToast.show("Couldn’t recognize text", symbol: "exclamationmark.triangle.fill", at: toastAt)
+                self.performing = false
+                self.clearAllSelections()
                 return
             }
             let t = recognized.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1989,6 +1996,16 @@ final class CaptureSession {
                 self.abort("switched to \(app?.localizedName ?? "another app")")
             }
         }))
+        // 别的 app 的浮窗（不激活 app 的面板，比如 BSK）自己变成键盘窗口：不会发"切换 app"通知，
+        // 截图界面还开着，按键却都送到了那边。截图界面一失去键盘就马上拿回来
+        for w in overlays {
+            guardObservers.append((nc, nc.addObserver(forName: NSWindow.didResignKeyNotification, object: w, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    // 等这一轮事件处理完：可能只是交给了自己的另一个窗口（另一块屏幕的截图界面、小条、菜单）
+                    DispatchQueue.main.async { self?.retakeKeyFocusIfLost() }
+                }
+            }))
+        }
         pressMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] e in
             MainActor.assumeIsolated { self?.lastPressAt = Date() }
             return e
@@ -2000,6 +2017,7 @@ final class CaptureSession {
                 if ScreenWindows.somethingCoversOverlay(Set(self.overlays.map { CGWindowID($0.windowNumber) })) {
                     self.abort("covered by system ui")
                 }
+                self.retakeKeyFocusIfLost()
             }
         }
     }
@@ -2009,6 +2027,14 @@ final class CaptureSession {
         guard tookKeyFocus, !ending, let key = keyOverlay else { return }
         if !BackgroundCursor.enabled { NSApp.activate() }
         key.makeKeyAndOrderFront(nil)
+    }
+
+    /// 自己没有一个窗口是键盘窗口了（被别的 app 的浮窗拿走）：拿回来。
+    /// 倒计时、滚动截图时截图界面是点穿的，用户本来就会点到下面的 app；菜单开着、正在出图时也不管
+    private func retakeKeyFocusIfLost() {
+        guard tookKeyFocus, !ending, !countingDown, !menuOpen, !performing, stitcher == nil else { return }
+        if NSApp.windows.contains(where: { $0.isKeyWindow }) { return }
+        retakeKeyFocus()
     }
 
     private func removeGuards() {

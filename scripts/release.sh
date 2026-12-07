@@ -15,14 +15,23 @@ echo "→ Version: $VERSION"
 
 bash scripts/bundle.sh release >/dev/null
 
+# 项目在 Google Drive 里，Drive 会给 .xpc 这类包文件夹补上 FinderInfo，签名校验会报
+# "detritus not allowed"，打进 zip 后下载的人还会看到"已损坏"。复制到 Drive 外面、不带扩展属性，在那里签名打包
+WORK=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/quickcap-release.XXXXXX")
+/usr/bin/ditto --noextattr --noqtn "$APP" "$WORK/QuickCap.app"
+APP="$WORK/QuickCap.app"
+trap 'rm -rf "$WORK"' EXIT
+
 # Debug symbols embed the build machine's absolute paths (home folder, account email in a
 # cloud-synced path). Strip them so the public binary carries no personal info.
 echo "→ Stripping debug symbols (paths, no personal info)"
-/usr/bin/strip -S -x "$APP/Contents/MacOS/QuickCap" 2>/dev/null
-if /usr/bin/grep -q -a -F -e "/Users/" "$APP/Contents/MacOS/QuickCap"; then
-    echo "✗ Release binary still contains a user path — not shipping it." >&2
-    exit 1
-fi
+for BIN in "$APP/Contents/MacOS/QuickCap" "$APP/Contents/XPCServices/QuickCapOCR.xpc/Contents/MacOS/QuickCapOCR"; do
+    /usr/bin/strip -S -x "$BIN" 2>/dev/null
+    if /usr/bin/grep -q -a -F -e "/Users/" "$BIN"; then
+        echo "✗ Release binary $(basename "$BIN") still contains a user path — not shipping it." >&2
+        exit 1
+    fi
+done
 
 echo "→ Re-signing with ad-hoc identity (no personal info)"
 find "$APP" -name '._*' -delete 2>/dev/null || true
@@ -44,12 +53,12 @@ ZIP="$DIST/QuickCap-${VERSION}.app.zip"
 rm -f "$ZIP"
 echo "→ Zipping → $ZIP"
 # ditto keeps the code signature intact; plain zip makes macOS call the app "damaged"
-/usr/bin/ditto -c -k --keepParent "$APP" "$ZIP"
+/usr/bin/ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ZIP"
 
 DMG="$DIST/QuickCap-${VERSION}.dmg"
 rm -f "$DMG"
 STAGE=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/quickcap-dmg.XXXXXX")
-trap 'rm -rf "$STAGE" "$STAGE.dmg"' EXIT
+trap 'rm -rf "$STAGE" "$STAGE.dmg" "$WORK"' EXIT
 /usr/bin/ditto "$APP" "$STAGE/QuickCap.app"
 /bin/ln -s /Applications "$STAGE/Applications"
 echo "→ Creating $DMG"

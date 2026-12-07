@@ -13,6 +13,9 @@ import AppKit
 ///   --reduce-motion     这次运行当成打开了"减少动态效果"
 ///   --dark              这次运行用深色外观
 ///   --ocr=路径          识别图片里的文字，打印到标准输出后退出
+///   --ocr-pixels        和 --ocr 一起用：先解码成图，像框选识别那样把像素传给识别服务
+///   --ocr-repeat=次数    和 --ocr 一起用：同一个进程里连着认几次
+///   --ocr-broken        当成神经网络引擎上的识别模型坏了（系统清缓存后那样），看能不能自动恢复
 ///   --trace-swing       每 0.05 秒打印上下偏移、透明度和各卡片摆角（度），调手感用
 ///   --sweep=秒          到时间模拟鼠标以 600pt/秒 横扫第 0 张卡片，再快速来回 3 次
 ///   --replay-reveal=秒  到时间收起悬挂架，0.8 秒后再展开，用来看展开时的摆动
@@ -39,6 +42,8 @@ enum DebugOptions {
         false
         #endif
     }
+    /// 调试：当成识别模型坏了（只有调试版认这个参数）
+    nonisolated static var simulateBrokenOCR: Bool { isDebugRun && CommandLine.arguments.contains("--ocr-broken") }
     /// 调试运行时悬挂架看的文件夹
     static var debugShelfFolder: URL?
     static var signalSource: DispatchSourceSignal?
@@ -130,13 +135,28 @@ enum DebugOptions {
             }
         }
         if let path = value("ocr") {
-            TextRecognizer.recognize(url: URL(fileURLWithPath: path)) { result in
-                switch result {
-                case .success(let text): print(text)
-                case .failure(let error): print("OCR error: \(error)")
+            // --ocr-repeat=次数：同一个进程里连着认几次，每次打印用了哪个服务进程（看模型坏了后能不能自己恢复）
+            let total = Int(value("ocr-repeat") ?? "") ?? 1
+            func once(_ n: Int) {
+                let url = URL(fileURLWithPath: path)
+                let done: @MainActor (Result<String, Error>) -> Void = { result in
+                    if total > 1 { print("--- #\(n) \(TextRecognizer.lastRun ?? "-") service=\(OCRClient.shared.debugLastPid.map(String.init) ?? "in-process")") }
+                    switch result {
+                    case .success(let text): print(text)
+                    case .failure(let error): print("OCR error: \(error)")
+                    }
+                    if n < total { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { once(n + 1) } }
+                    else { NSApp.terminate(nil) }
                 }
-                NSApp.terminate(nil)
+                // --ocr-pixels：先解码成图再认（和框选识别走同一条路，像素传给服务）
+                if args.contains("--ocr-pixels"), let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                   let img = CGImageSourceCreateImageAtIndex(src, 0, nil) {
+                    TextRecognizer.recognize(image: img, completion: done)
+                } else {
+                    TextRecognizer.recognize(url: url, completion: done)
+                }
             }
+            once(1)
         }
         if args.contains("--trace-swing") {
             let start = Date()
