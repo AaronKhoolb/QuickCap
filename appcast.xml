@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>QuickCap</title>
+    <item>
+      <title>QuickCap 1.2.5</title>
+      <pubDate>Thu, 24 Dec 2026 07:11:44 GMT</pubDate>
+      <sparkle:version>10</sparkle:version>
+      <sparkle:shortVersionString>1.2.5</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <link>https://github.com/AaronKhoolb/QuickCap/releases/tag/v1.2.5</link>
+      <description sparkle:format="markdown"><![CDATA[## QuickCap 1.2.5
+
+### Software updates
+- QuickCap now checks GitHub for new versions once a day and shows an update window with the release notes. Click **Install Update** and it downloads, installs and relaunches by itself.
+- Settings → General has a new **Updates** row: turn automatic checks on or off, or click **Check for Updates…**. The menu bar menu has **Check for Updates…** too.
+- Updates are signed. QuickCap refuses to install a download whose signature doesn't match.
+- This version has to be installed by hand. Later versions arrive through the update window.
+- After each update, macOS asks for Screen Recording permission again, because the app isn't signed with a Developer ID.
+
+### Remember last selection
+- With **Remember last selection** on, the last area is now only marked when you start an area capture: it's half-dimmed, with a dashed outline and a "↩ Use last area" label. Press Return or click inside it to use it. Drag to draw a new one instead.
+- Press R to select the last area directly, as before.
+
+### Install
+Download `QuickCap-1.2.5.dmg` or `QuickCap-1.2.5.app.zip`. The app isn't notarized; see the README for the first launch. Requires macOS 26 or newer, Apple Silicon.
+
+---
+
+## QuickCap 1.2.5（中文）
+
+### 软件更新
+- QuickCap 每天会去 GitHub 查一次有没有新版本，有的话弹出更新窗口，里面有更新说明。点 **Install Update** 就自动下载、安装、重新打开。
+- 设置 → General 新增 **Updates** 一行：可以开关自动检查，也可以点 **Check for Updates…** 马上查。菜单栏菜单里也有 **Check for Updates…**。
+- 更新包带签名，签名对不上的不会安装。
+- 这个版本要手动安装一次，以后的版本会通过更新窗口推送。
+- 应用没有用 Developer ID 签名，所以每次更新后 macOS 会要求重新给一次屏幕录制权限。
+
+### 记住上次选区
+- 打开 **Remember last selection** 后，开始框选时上次的区域只会标出来：这块半暗，带一圈虚线和 "↩ Use last area" 标签。按回车或在里面点一下就用它，想框新的直接拖。
+- 按 R 还是跟以前一样，直接框好上次的区域。
+
+### 安装
+下载 `QuickCap-1.2.5.dmg` 或 `QuickCap-1.2.5.app.zip`。应用没有经过公证，第一次打开请看 README。需要 macOS 26 或更新版本、Apple 芯片。
+]]></description>
+      <enclosure url="https://github.com/AaronKhoolb/QuickCap/releases/download/v1.2.5/QuickCap-1.2.5.app.zip" type="application/octet-stream" sparkle:edSignature="0RwFnAUJbcPvZpc/zEbbxrCimn4AbtEBVpm6rV5arFX4NUKK5tXM15ihBbEP4IvDsn0JPhn8xjGW0cLY/SUqBQ==" length="3018193" />
+    </item>
+  </channel>
+</rss>
