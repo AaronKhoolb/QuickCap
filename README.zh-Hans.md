@@ -7,6 +7,7 @@
 </p>
 
 <p align="center">
+  <a href="https://aaronkhoolb.github.io/QuickCap/zh/">官网</a> ·
   <a href="#安装">安装</a> ·
   <a href="#功能">功能</a> ·
   <a href="README.md">English</a>

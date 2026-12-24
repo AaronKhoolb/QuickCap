@@ -1,0 +1,19 @@
+# QuickCap
+
+> QuickCap is a free, open source (MIT), native screenshot app for macOS 26+ on Apple Silicon. It lives in the menu bar and hangs every capture on a "Shelf" along the top edge of the screen, where captures can be dragged into other apps, copied, pinned or searched by their text.
+
+## Features
+- Capture an area, a window or the full screen from one bar; the screen freezes while selecting and the selection snaps to window edges and shapes.
+- Annotate right after selecting: arrow, box, pen, text, highlighter, pixelate, numbered steps.
+- Backgrounds (key G): gradient, wallpaper, solid color or transparent, with padding, corner radius and shadow.
+- Scan text and QR codes on device with Apple Vision: copy text, open links, join Wi-Fi, add contacts and events, join Zoom/Meet/Teams, show current 2FA codes from setup QR codes.
+- Scrolling capture, manual or automatic (key A).
+- Pin captures to the desktop with zoom, opacity and click-through; pins persist across restarts.
+- Window captures with the native macOS shadow, on transparency or the wallpaper.
+- HDR captures saved as HEIC with a gain map. 3/5/10 second timer.
+- No shortcuts are taken by default; the user picks them in the welcome window.
+
+## Links
+- Website: https://aaronkhoolb.github.io/QuickCap/
+- Source: https://github.com/AaronKhoolb/QuickCap
+- Download: https://github.com/AaronKhoolb/QuickCap/releases/latest

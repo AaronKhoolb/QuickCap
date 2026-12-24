@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://aaronkhoolb.github.io/QuickCap/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://aaronkhoolb.github.io/QuickCap/zh/"/>
+    <lastmod>2026-12-24</lastmod>
+  </url>
+  <url>
+    <loc>https://aaronkhoolb.github.io/QuickCap/zh/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://aaronkhoolb.github.io/QuickCap/"/>
+    <lastmod>2026-12-24</lastmod>
+  </url>
+</urlset>
