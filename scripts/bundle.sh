@@ -39,7 +39,20 @@ for key in CFBundleShortVersionString CFBundleVersion; do
     /usr/libexec/PlistBuddy -c "Set $key $v" "$XPC/Contents/Info.plist"
 done
 
+# Sparkle（软件更新）：放进 Contents/Frameworks
+FW="$APP/Contents/Frameworks"
+mkdir -p "$FW"
+/usr/bin/ditto "$(dirname "$BIN")/Sparkle.framework" "$FW/Sparkle.framework"
+
 xattr -cr "$APP"
+
+# Sparkle.framework 里面的 XPC 服务、Autoupdate、Updater.app 要从里往外一个个签（不能用 --deep）
+sign_sparkle() {
+    local S="$FW/Sparkle.framework/Versions/B"
+    for x in "$S/XPCServices/Installer.xpc" "$S/XPCServices/Downloader.xpc" "$S/Autoupdate" "$S/Updater.app" "$FW/Sparkle.framework"; do
+        [ -e "$x" ] && codesign --force --options runtime --sign "$1" "$x" >/dev/null
+    done
+}
 
 IDENTITY="${QUICKCAP_SIGN_IDENTITY:-}"
 if [ -z "$IDENTITY" ]; then
@@ -47,11 +60,13 @@ if [ -z "$IDENTITY" ]; then
         | awk -F'"' '/Apple Development/ { print $2; exit }')"
 fi
 if [ -n "$IDENTITY" ]; then
-    # 先签里面的服务，再签外面的 app
+    # 先签里面的（Sparkle 里的小程序、服务），再签外面的 app
+    sign_sparkle "$IDENTITY"
     codesign --force --sign "$IDENTITY" "$XPC" >/dev/null
     codesign --force --sign "$IDENTITY" "$APP" >/dev/null
     echo "signed with: $IDENTITY" >&2
 else
+    sign_sparkle -
     codesign --force --sign - "$XPC" >/dev/null
     codesign --force --sign - "$APP" >/dev/null
     echo "warning: 没找到开发者证书，使用临时签名，每次编译后都要重新授权屏幕录制" >&2

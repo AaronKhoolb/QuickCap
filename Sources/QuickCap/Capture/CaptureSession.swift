@@ -364,18 +364,24 @@ final class CaptureSession {
         }
         // 不冻结的话窗口会动、会开关：每 0.5 秒重新列一次
         if !frozenMode { startLiveTimer() }
-        // 记住上次选区：直接框好上次那一块
-        if settings.rememberSelection, mode != .text { restoreLastSelection() }
+        // 记住上次选区：只把上次那一块标出来（区域模式），回车或在里面点一下才用，直接拖就重新框
+        if settings.rememberSelection, mode == .area, let (v, r) = lastSelectionTarget() { v.showLastHint(r) }
     }
 
-    /// 上次的自由框选（屏幕坐标）。按 R 也能恢复
+    /// 上次的自由框选落在哪块屏幕、那块屏幕上的位置
+    private func lastSelectionTarget() -> (CaptureOverlayView, CGRect)? {
+        guard let r = settings.lastCaptureRect,
+              let w = overlays.first(where: { $0.frame.contains(CGPoint(x: r.midX, y: r.midY)) }) else { return nil }
+        let local = r.offsetBy(dx: -w.frame.minX, dy: -w.frame.minY).intersection(w.overlayView.bounds)
+        guard local.width >= 4, local.height >= 4 else { return nil }
+        return (w.overlayView, local)
+    }
+
+    /// 直接框好上次的自由框选。按 R
     @discardableResult
     func restoreLastSelection() -> Bool {
-        guard let r = settings.lastCaptureRect,
-              let w = overlays.first(where: { $0.frame.contains(CGPoint(x: r.midX, y: r.midY)) }) else { return false }
-        let local = r.offsetBy(dx: -w.frame.minX, dy: -w.frame.minY).intersection(w.overlayView.bounds)
-        guard local.width >= 4, local.height >= 4 else { return false }
-        w.overlayView.restoreSelection(local)
+        guard let (v, r) = lastSelectionTarget() else { return false }
+        v.restoreSelection(r)
         return true
     }
 
@@ -394,6 +400,7 @@ final class CaptureSession {
 
     /// 开始拖新选区、移动或调整选区：别的屏幕上的选区取消，两根条都先收起来
     func selectionBegan(on view: CaptureOverlayView) {
+        for w in overlays { w.overlayView.hideLastHint() }
         // 扫描中或者正显示结果：重新框选就从头来（旧的结果不要了）
         if mode == .text, scanToken > 0 { endScan(restore: true, keepGlow: true) }
         for w in overlays where w.overlayView !== view { w.overlayView.clearSelection() }
@@ -1815,6 +1822,13 @@ final class CaptureSession {
                 return true
             }
             return false
+        }
+        // 标着上次区域：回车就用它
+        if mode == .area, event.keyCode == 36 || event.keyCode == 76,
+           event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+           let v = overlays.map(\.overlayView).first(where: { $0.lastHint != nil }) {
+            v.acceptLastHint()
+            return true
         }
         // 窗口模式、还没选中：回车直接截鼠标停着的窗口（不用先点）；Tab、方向键换窗口
         // 用鼠标所在那块屏幕（多屏时键盘焦点可能还在主屏上，以前在副屏按回车只会"咚"一声）

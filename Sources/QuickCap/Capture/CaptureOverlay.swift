@@ -61,6 +61,12 @@ final class CaptureOverlayView: NSView {
     private let dim = CAShapeLayer()
     private let outlineDark = CAShapeLayer()
     private let outlineLight = CAShapeLayer()
+    /// 上次的区域（记住上次选区开着时）：打开时只标出来（这块半暗、淡虚线、小标签），回车或在里面点一下才用它
+    private(set) var lastHint: CGRect?
+    private let hintFill = CALayer()
+    private let hintOutlineDark = CAShapeLayer()
+    private let hintOutline = CAShapeLayer()
+    private let hintTag = LastAreaTag()
     private var guide: GuideGlow!
     private(set) var handleLayers: [CALayer] = []
     private(set) var bar: SelectionBar?
@@ -214,6 +220,15 @@ final class CaptureOverlayView: NSView {
         outlineLight.strokeColor = NSColor.white.cgColor
         outlineLight.lineWidth = 1
         outlineLight.lineDashPattern = [4, 3]
+        // 上次区域：只暗一半，外加一圈淡虚线
+        hintFill.backgroundColor = NSColor(white: 0, alpha: 0.14).cgColor
+        hintOutlineDark.fillColor = nil
+        hintOutlineDark.strokeColor = NSColor(white: 0, alpha: 0.3).cgColor
+        hintOutlineDark.lineWidth = 1.5
+        hintOutline.fillColor = nil
+        hintOutline.strokeColor = NSColor(white: 1, alpha: 0.75).cgColor
+        hintOutline.lineWidth = 1
+        hintOutline.lineDashPattern = [4, 3]
         guide = GuideGlow(bounds: bounds, screen: screen)
         // 一打开就先让屏幕把 HDR 余量升上去：系统是看到 HDR 内容才慢慢升（约 0.4 秒），
         // 以前要等高亮线出来才开始升，刚出来那一下余量不够、颜色被压偏，慢慢才变回原来的颜色。
@@ -225,7 +240,7 @@ final class CaptureOverlayView: NSView {
             warm.backgroundColor = CGColor(colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!, components: [1.6, 1.6, 1.6, 1])
             root.addSublayer(warm)
         }
-        for l in [dim, spotlight] { l.opacity = 0; root.addSublayer(l) }
+        for l in [dim, spotlight, hintFill, hintOutlineDark, hintOutline] { l.opacity = 0; root.addSublayer(l) }
         root.addSublayer(beautyPreview.layer)
         root.addSublayer(annotator.layer)
         annotator.clip(to: nil)
@@ -249,6 +264,7 @@ final class CaptureOverlayView: NSView {
         }
 
         addSubview(badge)
+        addSubview(hintTag)
         addSubview(loupe)
         badge.onCommit = { [weak self] size in self?.resizeFromBadge(size) }
         badge.onEndEditing = { [weak self] in self.map { _ = $0.window?.makeFirstResponder($0) } }
@@ -1104,6 +1120,12 @@ final class CaptureOverlayView: NSView {
         if !moved {
             // 点了一下：点在选区里不动；窗口模式下点在窗口上就选中这个窗口；否则取消选区，回到选择条
             if case .new = d {
+                // 在上次区域里点一下：就用它
+                if selection == nil, let h = lastHint, h.contains(p) {
+                    acceptLastHint()
+                    updateCursor(at: p)
+                    return
+                }
                 if let s = selection, s.contains(p) {
                 } else if selection != nil, !annotator.items.isEmpty {
                     // 已经画了东西：手滑在外面点一下不能把选区和画的全丢掉（撤销也回不来），要换就 Esc 或拖一个新框
@@ -1162,6 +1184,42 @@ final class CaptureOverlayView: NSView {
         setHover(nil)
         updateLayers()
         session?.selectionSettled(on: self)
+    }
+
+    // MARK: 上次的区域
+
+    /// 标出上次的区域（r：这块屏幕的坐标）。还不算选中，操作条也不出来
+    func showLastHint(_ r: CGRect) {
+        lastHint = r
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        hintFill.frame = r
+        let path = CGPath(rect: r.insetBy(dx: 0.5, dy: 0.5), transform: nil)
+        hintOutline.path = path
+        hintOutlineDark.path = path
+        CATransaction.commit()
+        updateDim(animated: false)
+        for l in [hintFill, hintOutlineDark, hintOutline] { Motion.fade(l, to: 1, duration: 0.16, delay: 0.08) }
+        hintTag.place(near: r, in: bounds)
+        hintTag.isHidden = false
+        if let l = hintTag.layer { l.opacity = 0; Motion.fade(l, to: 1, duration: 0.16, delay: 0.12) }
+    }
+
+    /// 不用了（框了新的、选了窗口或屏幕、换了模式）：标记淡掉
+    func hideLastHint() {
+        guard lastHint != nil else { return }
+        lastHint = nil
+        for l in [hintFill, hintOutlineDark, hintOutline] { Motion.fade(l, to: 0, duration: 0.12) }
+        hintTag.isHidden = true
+        updateDim(animated: false)
+    }
+
+    /// 用上次的区域：和按 R 一样，框好、出操作条
+    @discardableResult
+    func acceptLastHint() -> Bool {
+        guard let r = lastHint, selection == nil else { return false }
+        restoreSelection(r)
+        return true
     }
 
     /// 换了选区：上一个选区画的东西清掉
@@ -1383,6 +1441,7 @@ final class CaptureOverlayView: NSView {
         let p = CGMutablePath()
         p.addRect(bounds)
         if let s = selection, kind == .area { p.addPath(CGPath(rect: s, transform: nil)) }
+        else if selection == nil, let h = lastHint { p.addPath(CGPath(rect: h, transform: nil)) }
         dim.path = p
         CATransaction.commit()
         // 窗口亮出来的那层：从一个窗口换到另一个时滑过去；鼠标离开窗口时就停在原地淡掉（窗口和外面一样暗），
@@ -1499,6 +1558,7 @@ final class CaptureOverlayView: NSView {
 
     /// 选择条换了模式
     func modeChanged() {
+        if mode != .area { hideLastHint() }
         refreshHover()
         updateLoupe(at: nil)
         if let w = window { updateCursor(at: convert(w.mouseLocationOutsideOfEventStream, from: nil)) }
@@ -1628,7 +1688,7 @@ final class CaptureOverlayView: NSView {
     var debugState: String {
         let sel = selection.map { "\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width)),\(Int($0.height))" } ?? "none"
         let fr = window?.firstResponder.map { "\(type(of: $0))" } ?? "nil"
-        return "sel=\(sel) kind=\(kind) hover=\(hover.map { "\($0.label)" } ?? "none")"
+        return "sel=\(sel) hint=\(lastHint.map { "\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width)),\(Int($0.height))" } ?? "none") kind=\(kind) hover=\(hover.map { "\($0.label)" } ?? "none")"
             + " handles=\(!(handleLayers.first?.isHidden ?? true)) badge=\(badge.isHidden ? "hidden" : badge.debugText)"
             + " dim=\(max(dim.opacity, spotlight.opacity)) outline=\(outlineLight.opacity) hoverRing=\(ring.opacity)"
             + " key=\(window?.isKeyWindow ?? false) fr=\(fr) cursor=\(cursorName) scanning=\(isScanning)"
@@ -1700,5 +1760,38 @@ extension CaptureOverlayView.Handle {
         case .topLeft: return .topLeft
         case .left: return .left
         }
+    }
+}
+
+/// 上次区域旁边的小标签 "↩ Use last area"。不接鼠标，点击交给下面的截图界面
+final class LastAreaTag: NSView {
+    private let label = NSTextField(labelWithString: "↩ Use last area")
+    private static let height: CGFloat = 22
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor(white: 0, alpha: 0.55).cgColor
+        layer?.cornerRadius = 6
+        label.font = .systemFont(ofSize: 12, weight: .medium)
+        label.textColor = .white
+        addSubview(label)
+        let s = label.fittingSize
+        frame.size = CGSize(width: ceil(s.width) + 14, height: Self.height)
+        label.frame = CGRect(x: 7, y: (Self.height - s.height) / 2, width: ceil(s.width), height: s.height)
+        isHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    /// 放在区域左下角下面；下面放不下就放上面，都放不下就放进区域里
+    func place(near r: CGRect, in bounds: CGRect) {
+        let gap: CGFloat = 6
+        var y = r.minY - gap - frame.height
+        if y < bounds.minY + 4 { y = r.maxY + gap }
+        if y + frame.height > bounds.maxY - 4 { y = r.minY + gap }
+        let x = min(max(r.minX, bounds.minX + 4), bounds.maxX - frame.width - 4)
+        setFrameOrigin(CGPoint(x: x.rounded(), y: y.rounded()))
     }
 }

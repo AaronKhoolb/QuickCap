@@ -380,12 +380,19 @@ private final class LoginItem: ObservableObject {
 private struct GeneralPane: View {
     @ObservedObject var settings: AppSettings
     @StateObject private var login = LoginItem()
+    @ObservedObject private var updater = Updater.shared
 
     var body: some View {
         Page {
             Row("Startup") {
                 Check("Open QuickCap at login", isOn: Binding(get: { login.enabled }, set: { login.set($0) }))
                 if let p = login.problem { Text(p).font(.callout).foregroundStyle(.red).padding(.leading, 20) }
+            }
+            Rule()
+            Row("Updates") {
+                Check("Automatically check for updates", isOn: $updater.automaticallyChecks)
+                Button("Check for Updates…") { updater.checkForUpdates() }
+                    .disabled(!updater.canCheck)
             }
             Rule()
             Row("Version") {

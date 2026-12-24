@@ -65,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         TextRecognizer.warmUp()
         ShelfDragWriter.clearCache()
         DebugOptions.apply(to: self)
+        Updater.shared.start()
         welcome.onOpenSettings = { [weak self] in self?.openSettings() }
         // 欢迎页走完之前截图架不出来（鼠标碰到屏幕边也不出来）
         welcome.onVisibleChange = { [weak self] showing in self?.shelf.setCaptureHidden(showing) }
@@ -270,6 +271,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(closePins)
         (unlockPinsItem, closePinsItem) = (unlock, closePins)
         menu.addItem(.separator())
+        menu.addItem(item("Check for Updates…", #selector(Updater.checkForUpdates), target: Updater.shared, symbol: "arrow.triangle.2.circlepath"))
         menu.addItem(item("Settings…", #selector(openSettings), key: ",", modifiers: [.command], symbol: "gearshape"))
         menu.addItem(item("Quit QuickCap", #selector(NSApplication.terminate(_:)), key: "q", modifiers: [.command], target: NSApp,
                           symbol: "power"))
